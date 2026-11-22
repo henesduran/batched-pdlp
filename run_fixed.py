@@ -8,6 +8,7 @@ CONFIGS = [  # (chunk, threads, par, label)
     (16, 1, 0, "intra_c16_t1"), (16, 2, 0, "intra_c16_t2"), (16, 4, 0, "intra_c16_t4"),
     (32, 1, 0, "intra_c32_t1"), (32, 2, 0, "intra_c32_t2"), (32, 4, 0, "intra_c32_t4"),
     (16, 2, 1, "inter_2x16"), (8, 4, 1, "inter_4x8"),
+    (1, 2, 0, "ctrl_c1_t2"), (1, 4, 0, "ctrl_c1_t4"),
 ]
 FIELDS = ["timestamp", "node", "model", "delta", "chunk", "threads", "par", "config_label", "repeat", "nlp",
           "maxit", "status", "lp_iters_done", "time_total_s", "total_lp_iters", "ms_per_lp_iter", "t_setup_s",
@@ -27,7 +28,11 @@ def args_():
     p.add_argument("--out-dir", required=True)
     p.add_argument("--src", default="bench/solve.cpp")
     p.add_argument("--timeout", type=int, default=21600)
-    p.add_argument("--wait", default="", help="file to watch: start only after it contains STOPPED")
+    p.add_argument("--wait", default="", help="comma separated files; start when all contain ALL DONE")
+    p.add_argument("--configs", default="", help="comma separated labels; empty = all")
+    p.add_argument("--exe", default="", help="existing binary; skips the build")
+    p.add_argument("--no-bind", action="store_true", help="do not set OMP_PROC_BIND/OMP_PLACES")
+    p.add_argument("--freq", type=int, default=0, help="termination/restart check frequency; 0 = solver default")
     return p.parse_args()
 
 
@@ -38,11 +43,10 @@ def build(src, exe):
         sys.exit("build failed")
 
 
-def wait_for(marker):
+def wait_for(files):
     while True:
-        done = os.path.exists(marker) and "STOPPED" in open(marker, encoding="utf-8", errors="replace").read()
-        busy = subprocess.run(["pgrep", "-f", "run_experiments.py"], stdout=subprocess.DEVNULL).returncode == 0
-        if done and not busy:
+        if all(os.path.exists(f) and "ALL DONE" in open(f, encoding="utf-8", errors="replace").read()
+               for f in files):
             return
         time.sleep(60)
 
@@ -64,10 +68,10 @@ def parse(out):
     d = {"opt": 0, "maxit_lps": 0, "rp": [], "rd": [], "gap": [], "iters": 0}
     for line in out.splitlines():
         p = line.strip().split(",")
-        if len(p) >= 12 and p[4].isdigit() and p[5] in ("OPTIMAL", "MAXITER"):
+        if len(p) >= 9 and p[4].isdigit() and p[5] in ("OPTIMAL", "MAXITER"):
             d["opt" if p[5] == "OPTIMAL" else "maxit_lps"] += 1
             d["iters"] += int(p[6])
-            for k, j in (("rp", 9), ("rd", 10), ("gap", 11)):
+            for k, j in (("rp", 9), ("rd", 10), ("gap", 11)) if len(p) >= 12 else ():
                 try:
                     d[k].append(float(p[j]))
                 except ValueError:
@@ -93,7 +97,7 @@ def summary(csv_path, out_path):
     for r in rows:
         if r["status"] not in ("OK",):
             continue
-        cells.setdefault((r["model"], r["config_label"]), []).append(r)
+        cells.setdefault((r["model"] + "_d" + r["delta"], r["config_label"]), []).append(r)
     ctrl = {m: statistics.median(float(r["time_total_s"]) for r in v)
             for (m, lbl), v in cells.items() if lbl == "ctrl_c1_t1"}
     with open(out_path, "w", encoding="utf-8") as f:
@@ -112,12 +116,16 @@ def summary(csv_path, out_path):
 def main():
     a = args_()
     tag = f"n{a.node}" if a.node >= 0 else "nonuma"
-    exe = f"build/solve_fixed_{tag}"
-    build(a.src, exe)
-    print(f"[{datetime.now():%H:%M:%S}] built {exe}", flush=True)
+    exe = a.exe or f"build/solve_fixed_{tag}"
+    if not a.exe:
+        build(a.src, exe)
+        print(f"[{datetime.now():%H:%M:%S}] built {exe}", flush=True)
+    elif not os.path.exists(exe):
+        sys.exit(f"missing {exe}")
     if a.wait:
-        print(f"[{datetime.now():%H:%M:%S}] waiting for STOPPED in {a.wait}", flush=True)
-        wait_for(a.wait)
+        files = [f.strip() for f in a.wait.split(",") if f.strip()]
+        print(f"[{datetime.now():%H:%M:%S}] waiting for ALL DONE in {files}", flush=True)
+        wait_for(files)
     raw = os.path.join(a.out_dir, "raw_logs")
     os.makedirs(raw, exist_ok=True)
     csv_path = os.path.join(a.out_dir, "summary.csv")
@@ -133,7 +141,11 @@ def main():
         paths[m] = find_mps(a.mps_dir, m)
         if not paths[m]:
             sys.exit(f"missing {m}.mps in {a.mps_dir}")
-    tasks = [(r, m, c) for r in range(1, a.repeats + 1) for m in models for c in CONFIGS]
+    want = [c.strip() for c in a.configs.split(",") if c.strip()]
+    cfgs = [c for c in CONFIGS if not want or c[3] in want]
+    if want and len(cfgs) != len(want):
+        sys.exit(f"unknown config in {want}")
+    tasks = [(r, m, c) for r in range(1, a.repeats + 1) for m in models for c in cfgs]
     numa = ["numactl", f"--cpunodebind={a.node}", f"--membind={a.node}"] if a.node >= 0 else []
     for i, (rep, m, (ch, th, par, lbl)) in enumerate(tasks, 1):
         name = f"{m}_d{a.delta}_{lbl}_r{rep}"
@@ -141,8 +153,14 @@ def main():
         if os.path.exists(log) and "# time total" in open(log, encoding="utf-8", errors="replace").read():
             print(f"[{i}/{len(tasks)}] skip {name}", flush=True)
             continue
-        env = dict(os.environ, OMP_NUM_THREADS=str(th), OMP_PROC_BIND="close", OMP_PLACES="cores")
-        cmd = numa + [exe, "many", paths[m], str(a.delta), str(a.nlp), str(ch), f"maxit={a.maxit}", "eps=0"]
+        env = dict(os.environ, OMP_NUM_THREADS=str(th))
+        if not a.no_bind:
+            env.update(OMP_PROC_BIND="close", OMP_PLACES="cores")
+        cmd = numa + [exe, "many", paths[m], str(a.delta), str(a.nlp), str(ch)]
+        if a.maxit > 0:  # fixed iterations; --maxit 0 = solve to the default eps 1e-4
+            cmd += [f"maxit={a.maxit}", "eps=0"]
+        if a.freq:
+            cmd += [f"freq={a.freq}"]
         if par:
             cmd.append("par=1")
         load = open("/proc/loadavg").read().split()[0]
