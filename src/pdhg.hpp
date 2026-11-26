@@ -245,9 +245,10 @@ std::vector<Sol> pdhg_batch(const LP& lp, const std::vector<double>& C, double e
 
         #pragma omp parallel for
         for (int j = 0; j < n; j++)
+            #pragma omp simd
             for (int l = 0; l < W; l++) {
                 long q = (long)j * W + l;
-                if (done[l]) continue;
+                //if (done[l]) continue; deleting this line, it blocks vectorizing
                 
                 //clampimg
                 double xh = std::min(std::max(X[q] - tau[l] * (Cs[q] - AtY[q]), lo(j, l)), hi(j, l));
@@ -266,9 +267,10 @@ std::vector<Sol> pdhg_batch(const LP& lp, const std::vector<double>& C, double e
 
         #pragma omp parallel for
         for (int i = 0; i < m; i++)
+            #pragma omp simd
             for (int l = 0; l < W; l++) {
                 long q = (long)i * W + l;
-                if (done[l]) continue;
+                //if (done[l]) continue; deleting this line
                 double yh = dual_step(Y[q], AX[q], s.l[i], s.u[i], sig[l]);
                 //dual reflection
                 double yb = 2 * yh - Y[q];
