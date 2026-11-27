@@ -244,14 +244,17 @@ std::vector<Sol> pdhg_batch(const LP& lp, const std::vector<double>& C, double e
         t_spmm_main_acc += omp_get_wtime() - t_sp0;
 
         #pragma omp parallel for
-        for (int j = 0; j < n; j++)
+        for (int j = 0; j < n; j++){
+            const bool spj = sp[j];
+            const double xlj = s.xl[j], xuj = s.xu[j];
             #pragma omp simd
             for (int l = 0; l < W; l++) {
                 long q = (long)j * W + l;
                 //if (done[l]) continue; deleting this line, it blocks vectorizing
                 
                 //clampimg
-                double xh = std::min(std::max(X[q] - tau[l] * (Cs[q] - AtY[q]), lo(j, l)), hi(j, l));
+                const double lo_ = (spj && bj[l] == j) ? blo[l] : xlj, hi_ = (spj && bj[l] == j) ? bhi[l] : xuj;
+                double xh = std::min(std::max(X[q] - tau[l] * (Cs[q] - AtY[q]), lo_), hi_);
                 //reflection
                 double xb = 2 * xh - X[q];
                 Xb[q] = xb;
@@ -260,6 +263,7 @@ std::vector<Sol> pdhg_batch(const LP& lp, const std::vector<double>& C, double e
                 //update X with halpern anchor
                 X[q] = hw[l] * (g * xb + (1 - g) * X[q]) + (1 - hw[l]) * X0[q];
             }
+        }
 
         t_sp0 = omp_get_wtime();
         spmm_w<N>(W, s.A, Xb.data(), AX.data());
