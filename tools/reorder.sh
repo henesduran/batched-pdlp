@@ -2,10 +2,9 @@
 # tools/reorder.sh SPARSEVIZ model.mps OUTDIR
 # Writes OUTDIR/<model>__<ordering>.mps: the same LP with rows and columns in the order of each ordering.
 #   Natural: original order, rewritten by the same script (the baseline)
-#   Random: random row and column order (control)
-#   RCM AMD Gray DegSort SlashBurn: SparseViz on the bipartite graph [0 A; A^T 0]
+#   RCM: SparseViz's RCM on the bipartite graph [0 A; A^T 0]
 #   PaToH_CN PaToH_RN PaToH_2D: SparseViz's PaToH ordering on A itself (column-net, row-net, 2D model)
-#   RCM_row PaToH_CN_row: only the rows reordered, columns in the original order
+#   <ordering>: rows and columns reordered; <ordering>_row: only the rows, columns in the original order
 SV=$(readlink -f "$1"); F=$2
 mkdir -p "$3" && D=$(cd "$3" && pwd)
 M=$(basename "$F" .mps); T=$(dirname "$0")
@@ -44,13 +43,9 @@ write() {  # write NAME BIN [rows]
 }
 
 run ${M}_bip "Natural | Natural" Natural && write Natural $D/ord/Natural_${M}_bip.bin
-python3 $T/sv.py random "$F" $D/ord/Random_$M.bin 1 && write Random $D/ord/Random_$M.bin
-for o in RCM AMD Gray DegSort SlashBurn; do
-  c=$o; [ $o = DegSort ] && c=DynaDeg
-  run ${M}_bip "$c | $o" $o; write $o $D/ord/${o}_${M}_bip.bin
-done
-write RCM_row $D/ord/RCM_${M}_bip.bin rows
+run ${M}_bip "RCM | RCM" RCM
+write RCM $D/ord/RCM_${M}_bip.bin; write RCM_row $D/ord/RCM_${M}_bip.bin rows
 for p in CN RN 2D; do
-  run $M "Patoh | PaToH_$p | 64/$p/UNIT/CON/END/RCM" PaToH_$p; write PaToH_$p $D/ord/PaToH_${p}_$M.bin
+  run $M "Patoh | PaToH_$p | 64/$p/UNIT/CON/END/RCM" PaToH_$p
+  write PaToH_$p $D/ord/PaToH_${p}_$M.bin; write PaToH_${p}_row $D/ord/PaToH_${p}_$M.bin rows
 done
-write PaToH_CN_row $D/ord/PaToH_CN_$M.bin rows

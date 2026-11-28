@@ -5,7 +5,6 @@
   sv.py bip     model.mps model_bip.mtx           bipartite graph [0 A; A^T 0] (symmetric, m+n vertices) instead of A
   sv.py reorder model.mps Order_model.bin out.mps [rows]  the same LP with rows and columns in SparseViz's order;
                                                    rows: reorder only the rows, columns keep their order
-  sv.py random  model.mps out.bin [seed]           a random row and column order in the same .bin format (control)
   sv.py stats   model.mps                          locality of A: mean row/column span and mean jump between reads
 
 Order_model.bin is what SparseViz exports: uint32 row_new[m], then uint32 col_new[n]; row_new[i] = new position
@@ -104,18 +103,6 @@ def reorder(src, binf, dst, rows_only=False):
     print(f"{src} + {binf} -> {dst}")
 
 
-def random_order(src, dst, seed):
-    import random
-    head, rows, cols, tail = read(src)
-    rng = random.Random(seed)
-    r, c = list(range(len(rows))), list(range(len(cols)))
-    rng.shuffle(r)
-    rng.shuffle(c)
-    with open(dst, "wb") as f:
-        array("I", r + c).tofile(f)
-    print(f"{src}: random order, seed {seed} -> {dst}")
-
-
 def stats(src):
     head, rows, cols, tail = read(src)
     m, n = len(rows), len(cols)
@@ -152,7 +139,5 @@ if __name__ == "__main__":
         stats(a[1])
     elif len(a) in (4, 5) and a[0] == "reorder" and a[4:] in ([], ["rows"]):
         reorder(a[1], a[2], a[3], rows_only=len(a) == 5)
-    elif len(a) in (3, 4) and a[0] == "random":
-        random_order(a[1], a[2], int(a[3]) if len(a) == 4 else 1)
     else:
         sys.exit(__doc__)
