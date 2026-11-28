@@ -3,7 +3,9 @@
 
   sv.py mtx     model.mps model.mtx               constraint matrix A (m x n) as Matrix Market, for SparseViz
   sv.py bip     model.mps model_bip.mtx           bipartite graph [0 A; A^T 0] (symmetric, m+n vertices) instead of A
-  sv.py reorder model.mps Order_model.bin out.mps  the same LP with rows and columns in SparseViz's order
+  sv.py reorder model.mps Order_model.bin out.mps [rows]  the same LP with rows and columns in SparseViz's order;
+                                                   rows: reorder only the rows, columns keep their order
+  sv.py random  model.mps out.bin [seed]           a random row and column order in the same .bin format (control)
   sv.py stats   model.mps                          locality of A: mean row/column span and mean jump between reads
 
 Order_model.bin is what SparseViz exports: uint32 row_new[m], then uint32 col_new[n]; row_new[i] = new position
@@ -65,7 +67,7 @@ def mtx(src, dst, bip=False):
     print(f"{src}: m {len(rows)} n {len(cols)} nnz {nnz} -> {dst}")
 
 
-def reorder(src, binf, dst):
+def reorder(src, binf, dst, rows_only=False):
     head, rows, cols, tail = read(src)
     m, n = len(rows), len(cols)
     p = array("I")  # uint32
@@ -84,6 +86,8 @@ def reorder(src, binf, dst):
         sys.exit(f"{binf}: {len(p)} numbers, expected m + n = {m + n} or 2(m + n) for bip")
     if sorted(r) != list(range(m)) or sorted(c) != list(range(n)):
         sys.exit(f"{binf}: not a permutation")
+    if rows_only:
+        c = array("I", range(n))
     new_rows, new_cols = [0] * m, [0] * n  # new position -> old index
     for i, k in enumerate(r):
         new_rows[k] = i
@@ -98,6 +102,18 @@ def reorder(src, binf, dst):
             f.writelines(blocks[j])
         f.writelines(tail)                              # RHS, RANGES, BOUNDS use names: order does not matter
     print(f"{src} + {binf} -> {dst}")
+
+
+def random_order(src, dst, seed):
+    import random
+    head, rows, cols, tail = read(src)
+    rng = random.Random(seed)
+    r, c = list(range(len(rows))), list(range(len(cols)))
+    rng.shuffle(r)
+    rng.shuffle(c)
+    with open(dst, "wb") as f:
+        array("I", r + c).tofile(f)
+    print(f"{src}: random order, seed {seed} -> {dst}")
 
 
 def stats(src):
@@ -134,7 +150,9 @@ if __name__ == "__main__":
         mtx(a[1], a[2], bip=True)
     elif len(a) == 2 and a[0] == "stats":
         stats(a[1])
-    elif len(a) == 4 and a[0] == "reorder":
-        reorder(a[1], a[2], a[3])
+    elif len(a) in (4, 5) and a[0] == "reorder" and a[4:] in ([], ["rows"]):
+        reorder(a[1], a[2], a[3], rows_only=len(a) == 5)
+    elif len(a) in (3, 4) and a[0] == "random":
+        random_order(a[1], a[2], int(a[3]) if len(a) == 4 else 1)
     else:
         sys.exit(__doc__)
