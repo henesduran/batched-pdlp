@@ -16,7 +16,7 @@ exp/make_tables.py     medians and tables                 -> results/cells.csv, 
 - One runner per node, enforced by a lock. Runs never overlap on a node.
 - Each log starts with when, which commit, which binary, the load, governor and MHz, and the exact command.
 - Raw logs are never edited. parse.py and make_tables.py can be rerun at any time, also while runs go on.
-- Every time in the tables is for all 32 LPs. Medians over repetitions; spread is shown next to them.
+- Every time in the tables is for all 32 LPs, except reorder: 8 LPs, shown as ratios to Natural. Medians over repetitions; spread is shown next to them.
 - A canary (the same 1000-iteration run) goes before each model block. A run after a canary more than 10%
   slower than that node's median canary is flagged and left out of the medians (it stays in all_runs.csv).
 

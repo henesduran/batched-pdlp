@@ -98,7 +98,7 @@ def main():
             if nat:
                 body.append([m, cfg, nat["median_s"]] + [ratio(nat, get("reorder", m, d, cfg, o)) for o in ORDS[1:]])
     if body:
-        table("reorder", "reordering: Natural seconds, then Natural / ordered (> 1 = faster)",
+        table("reorder", "reordering, 8 LPs, 200 iterations: Natural seconds, then Natural / ordered (> 1 = faster)",
               ["model", "cfg", "Natural s"] + ORDS[1:], body)
 
     body = []  # OR-Tools vs our best, 32 LPs solved, same thread count

@@ -6,7 +6,7 @@ run_all.sh only executes the commands; parse.py reads the rest of the row to lab
 Groups, in priority order (if time runs out, the first ones are done):
   main     5 small models, solved to 1e-4, delta 0 and 0.01, all configs
   big      5 big models, 200 iterations, all configs
-  reorder  every ordering, 200 iterations, B1 4t and B8 4t
+  reorder  every ordering, 200 iterations, B1 4t and B8 4t, 8 LPs (a ratio of the same LPs; 32 would add a day)
   valid    LP 0 of each small model in each ordering, solved, then checked on the original LP
   ort      OR-Tools: the 32 LPs of main solved one by one, and 200 iterations of LP 0 of every model
   perf     perf stat counters, 200 iterations
@@ -34,7 +34,7 @@ ORDERINGS = ["Natural", "RCM", "RCM_row", "RCM_col", "PaToH_CN", "PaToH_CN_row",
             "PaToH_2D_row", "PaToH_2D_col"]
 PERF_EVENTS = ("cycles,instructions,cache-references,cache-misses,L1-dcache-loads,L1-dcache-load-misses,"
                "LLC-loads,LLC-load-misses,l2_rqsts.references,l2_rqsts.miss")
-NLP, DELTAS, FIXED = 32, [0.0, 0.01], 200
+NLP, DELTAS, FIXED, REORDER_NLP = 32, [0.0, 0.01], 200, 8
 COLS = ["id", "node", "cmd", "group", "kind", "model", "delta", "cfg", "chunk", "threads", "par", "nlp",
         "freq", "maxit", "rep", "ord", "lp"]
 
@@ -74,7 +74,10 @@ def main():
     ort_lps = 2 if a.quick else NLP
     nodes = a.nodes.split(",")
     mps = {m: find(a.mps_dir, m + ".mps") for m in small + big}
-    node_of = {m: nodes[i % len(nodes)] for i, m in enumerate(sorted(small + big))}
+    load, node_of = {n: 0 for n in nodes}, {}  # largest model first, to the node with the fewest bytes so far
+    for m in sorted(small + big, key=lambda m: -os.path.getsize(mps[m])):
+        node_of[m] = min(nodes, key=lambda n: load[n])
+        load[node_of[m]] += os.path.getsize(mps[m])
     canary_model = small[0]
     rows, ncanary = [], {}
 
@@ -139,7 +142,7 @@ def main():
                     canary(m)
                     for c in REORDER_CFGS:
                         for o in ORDERINGS:
-                            ours(g, m, 0.0, c, rep, fixed, ord=o, file=ord_file(m, o))
+                            ours(g, m, 0.0, c, rep, fixed, ord=o, file=ord_file(m, o), nlp=REORDER_NLP)
         elif g == "valid":  # LP 0 has the original c, so it is the same LP in every ordering
             for m in small:
                 for o in ORDERINGS:
@@ -193,7 +196,8 @@ def main():
     for r in rows:
         key = (r["node"], r["group"])
         count[key] = count.get(key, 0) + 1
-    print(f"{a.out}: {len(rows)} runs")
+    print(f"{a.out}: {len(rows)} runs; models per node: " +
+          ", ".join(f"{n}: {' '.join(m for m in node_of if node_of[m] == n)}" for n in nodes))
     for (node, g), n in sorted(count.items()):
         print(f"  node {node} {g:8s} {n}")
 
