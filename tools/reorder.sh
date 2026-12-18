@@ -3,8 +3,9 @@
 # Writes OUTDIR/<model>__<ordering>.mps: the same LP with rows and columns in the order of each ordering.
 #   Natural: original order, rewritten by the same script (the baseline)
 #   RCM: SparseViz's RCM on the bipartite graph [0 A; A^T 0]
-#   PaToH_CN PaToH_RN PaToH_2D: SparseViz's PaToH ordering on A itself (column-net, row-net, 2D model)
-#   <ordering>: rows and columns reordered; <ordering>_row: only the rows, columns in the original order
+#   PaToH_CN PaToH_2D: SparseViz's PaToH ordering on A itself (column-net, 2D model)
+#   (no PaToH_RN: SparseViz's PatohOrdering.cpp loops to m instead of n there and crashes when m > n)
+#   <ordering>: rows and columns reordered; <ordering>_row: only the rows; <ordering>_col: only the columns
 SV=$(readlink -f "$1"); F=$2
 mkdir -p "$3" && D=$(cd "$3" && pwd)
 M=$(basename "$F" .mps); T=$(dirname "$0")
@@ -38,14 +39,15 @@ END
   (cd $D/viz && OMP_NUM_THREADS=1 timeout 3600 "$SV" $D/log/$3_$M.config > $D/log/$3_$M.txt 2>&1)
   [ -s $D/ord/$3_$1.bin ] || echo "$M $3: no ordering written, see $D/log/$3_$M.txt"
 }
-write() {  # write NAME BIN [rows]
+write() {  # write NAME BIN [rows|cols]
   [ -s "$2" ] && python3 $T/sv.py reorder "$F" "$2" $D/${M}__$1.mps $3
 }
 
 run ${M}_bip "Natural | Natural" Natural && write Natural $D/ord/Natural_${M}_bip.bin
 run ${M}_bip "RCM | RCM" RCM
-write RCM $D/ord/RCM_${M}_bip.bin; write RCM_row $D/ord/RCM_${M}_bip.bin rows
-for p in CN RN 2D; do
+write RCM $D/ord/RCM_${M}_bip.bin; write RCM_row $D/ord/RCM_${M}_bip.bin rows; write RCM_col $D/ord/RCM_${M}_bip.bin cols
+for p in CN 2D; do
   run $M "Patoh | PaToH_$p | 64/$p/UNIT/CON/END/RCM" PaToH_$p
   write PaToH_$p $D/ord/PaToH_${p}_$M.bin; write PaToH_${p}_row $D/ord/PaToH_${p}_$M.bin rows
+  write PaToH_${p}_col $D/ord/PaToH_${p}_$M.bin cols
 done

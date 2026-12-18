@@ -4,3 +4,5 @@ build/
 sol/
 test_sols/
 results/
+reorder/
+__pycache__/
