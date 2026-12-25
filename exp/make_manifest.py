@@ -9,7 +9,7 @@ Groups, in priority order (if time runs out, the first ones are done):
   reorder  every ordering, 200 iterations, B1 4t and B8 4t, 8 LPs (a ratio of the same LPs; 32 would add a day)
   valid    LP 0 of each small model in each ordering, solved, then checked on the original LP
   ort      OR-Tools: the 32 LPs of main solved one by one, and 200 iterations of LP 0 of every model
-  perf     perf stat counters, 200 iterations
+  perf     hardware counters (cache misses, IPC), 200 iterations
   freq64   main again with freq=64
 Every group runs rep 1 of everything, then rep 2, ..., so a slow hour hits all configs of a model alike.
 A canary (the same short run every time) goes before each model block, to see how fast the server was.
@@ -32,8 +32,6 @@ REORDER_CFGS = ["B1_4t", "B8_4t"]
 PERF_CFGS = ["B1_1t", "B8_1t", "B16_1t", "B32_1t", "B8_4t", "P4x8", "B32_4t"]
 ORDERINGS = ["Natural", "RCM", "RCM_row", "RCM_col", "PaToH_CN", "PaToH_CN_row", "PaToH_CN_col", "PaToH_2D",
             "PaToH_2D_row", "PaToH_2D_col"]
-PERF_EVENTS = ("cycles,instructions,cache-references,cache-misses,L1-dcache-loads,L1-dcache-load-misses,"
-               "LLC-loads,LLC-load-misses,l2_rqsts.references,l2_rqsts.miss")
 NLP, DELTAS, FIXED, REORDER_NLP = 32, [0.0, 0.01], 200, 8
 COLS = ["id", "node", "cmd", "group", "kind", "model", "delta", "cfg", "chunk", "threads", "par", "nlp",
         "freq", "maxit", "rep", "ord", "lp"]
@@ -92,11 +90,10 @@ def main():
         name, ch, th, par = next(c for c in CONFIGS if c[0] == cfg)
         node = node_of[m]
         rid = f"{group}-{m}-{ord + '-' if ord else ''}d{delta}-{cfg}-r{rep}"
-        cmd = f"{prefix(node, th)} "
-        if perf:
-            cmd += f"perf stat -x, -o results/raw/{rid}.perf -e {PERF_EVENTS} "
-        cmd += f"build/solve many {shlex.quote(file or mps[m])} {delta} {nlp} {min(ch, nlp)}"
+        cmd = f"{prefix(node, th)} build/solve many {shlex.quote(file or mps[m])} {delta} {nlp} {min(ch, nlp)}"
         cmd += " par=1" * par + (f" maxit={maxit} eps=0" if maxit else "") + (f" freq={freq}" if freq else "")
+        if perf:  # counters read by the solver itself (src/perf.hpp), so the perf tool is not needed
+            cmd += f" perf=results/raw/{rid}.perf"
         if sol:
             cmd = f"mkdir -p {sol} && {cmd} sol={sol}"
         add(rid, node, cmd, group=group, kind="perf" if perf else "ours", model=m, delta=delta, cfg=cfg, chunk=ch,

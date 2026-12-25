@@ -7,7 +7,8 @@
 //
 //   ./solve many <file.mps> <delta> <nlp> <chunk> [key=val ...]
 //       Solve <nlp> LPs in batches of <chunk>
-//       Keys: par=1 (run chunks in parallel), sol=<dir> (save solutions)
+//       Keys: par=1 (run chunks in parallel), sol=<dir> (save solutions),
+//             perf=<file> (hardware counters of the solve, see src/perf.hpp)
 //
 //   ./solve sb <file.mps> <nb> [key=val ...]
 //       MIP Strong Branching: solve root LP, branch on top <nb> fractional vars
@@ -37,6 +38,7 @@
 #include <cstring>
 #include <string>
 #include "pdhg.hpp"
+#include "perf.hpp"
 
 constexpr int N = 8;
 
@@ -233,7 +235,7 @@ int main(int argc, char** argv) {
     double eps = 1e-4;
     int maxit = 1000000, pick = 0;
     Opts o;
-    std::string tag = "full", out, sol;
+    std::string tag = "full", out, sol, perf_file;
     double capm = 10, ftol = 0.01, infp = 1e-3;
     bool check = false, par = false;
     int chunk = 0;
@@ -248,6 +250,7 @@ int main(int argc, char** argv) {
         else if (k == "chunk" && sb) chunk = (int)v;
         else if (k == "par" && many) par = v;
         else if (k == "sol" && (many || sb)) sol = kv.substr(4);
+        else if (k == "perf" && many) perf_file = kv.substr(5);
         else if (k == "eps") eps = v;
         else if (k == "maxit") maxit = (int)v;
         else if (k == "gamma") o.gamma = v;
@@ -364,10 +367,12 @@ int main(int argc, char** argv) {
             for (int l = 0; l < k; l++) all[s0 + l] = std::move(r[l]);
             chunk_tm[b] = tm;
         };
+        if (!perf_file.empty()) perf_start();
         double t0 = omp_get_wtime(); //walltime
         if (par) side_by_side(nbatch, run);
         else for (int b = 0; b < nbatch; b++) run(b);
         double t = omp_get_wtime() - t0;
+        if (!perf_file.empty()) perf_stop(perf_file.c_str());
         Timings tot_tm;
         for (const auto& tm : chunk_tm) {
             tot_tm.t_setup       += tm.t_setup;

@@ -128,22 +128,22 @@ def main():
 
     body = []  # perf counters
     for r in runs:
-        if r["kind"] == "perf" and not r["flag"]:
+        if r["kind"] == "perf" and "counters not read" not in r["flag"]:  # counts do not depend on server speed
             g = lambda k: f(r.get("perf_" + k))
             ratio = lambda a, b: round(g(a) / g(b), 4) if g(a) is not None and g(b) else ""
             body.append([r["model"], r["cfg"], r["rep"], ratio("instructions", "cycles"),
-                         ratio("L1_dcache_load_misses", "L1_dcache_loads"), ratio("l2_rqsts_miss", "l2_rqsts_references"),
-                         ratio("LLC_load_misses", "LLC_loads"), ratio("cache_misses", "cache_references")])
+                         ratio("l2_rqsts_miss", "l2_rqsts_references"), ratio("LLC_load_misses", "LLC_loads"),
+                         r.get("perf_l2_rqsts_miss", ""), r.get("perf_LLC_load_misses", "")])
     if body:
-        table("perf", "perf: IPC and miss ratios", ["model", "cfg", "rep", "IPC", "L1 miss", "L2 miss", "LLC miss",
-                                                    "cache-misses / refs"], body)
+        table("perf", "hardware counters: IPC, miss ratios and miss counts (all threads)",
+              ["model", "cfg", "rep", "IPC", "L2 miss ratio", "LLC miss ratio", "L2 misses", "LLC misses"], body)
 
     body = [[r["model"], r["ord"], r.get("kkt_ok", ""), r.get("kkt_rp", ""), r.get("kkt_rd", ""), r.get("kkt_gap", ""),
              r.get("kkt_pobj", ""), r.get("max_rel_dx_vs_natural", "")] for r in runs if r["kind"] == "check"]
     if body:
         table("valid", "reordered solutions checked on the original LP (LP 0, eps 1e-4)",
               ["model", "ordering", "KKT ok", "rel primal", "rel dual", "gap", "objective", "max rel |x - x_Natural|"], body)
-    print(f"{len(rows)} cells -> {R}/cells.csv, tables in {T}/")
+    print(f"{len(rows)} cells in {R}/cells.csv, tables in {T}/")
 
 
 if __name__ == "__main__":

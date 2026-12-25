@@ -50,7 +50,7 @@ def ort(text, row, lps):
                     "rp": float(rp), "rd": float(rd), "gap": float(gap)})
 
 
-def perf(path, row):  # perf stat -x, : value,unit,event,run_time,pct,...
+def perf(path, row):  # perf stat -x, form: value,unit,event,run_time,pct,... (written by src/perf.hpp)
     if not os.path.exists(path):
         return
     for line in open(path):
@@ -92,6 +92,8 @@ def main():
             why.append(f"{row.get('n_optimal')}/{m['nlp']} optimal")
         if m["kind"] == "ort" and m["maxit"] == "0" and "OPTIMAL" not in row.get("ort_termination", ""):
             why.append(f"OR-Tools {row.get('ort_termination')}")
+        if m["kind"] == "perf" and "exit" in row and not row.get("perf_cycles"):
+            why.append("hardware counters not read (see the .perf file)")
         if m["kind"] == "check" and row.get("kkt_ok") != "1":
             why.append("solution fails the KKT check on the original LP")
         row["flag"] = "; ".join(why)
@@ -120,7 +122,7 @@ def main():
     write(f"{R}/all_lps.csv", lps_all, list(lps_all[0]) if lps_all else ["id"])
     write(f"{R}/anomalies.csv", bad, ["id", "flag"])
     done = sum("exit" in r for r in runs)
-    print(f"{len(man)} runs in the manifest, {done} finished, {len(bad)} flagged -> {R}/anomalies.csv")
+    print(f"{len(man)} runs in the manifest, {done} finished, {len(bad)} flagged (see {R}/anomalies.csv)")
 
 
 def write(path, rows, keys):

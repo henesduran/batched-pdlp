@@ -53,7 +53,7 @@ def main():
         sys.exit(f"{sol}: {len(x)} x and {len(y)} y values, expected {len(c0)} and {len(r0)}")
     x, y = back(x, c1, cpos), back(y, r1, rpos)
     xn, yn = back(xn, cn, cpos), back(yn, rn, rpos)
-    with tempfile.NamedTemporaryFile("w", suffix=".sol", delete=False) as f:
+    with tempfile.NamedTemporaryFile("w", suffix=".sol", dir="results", delete=False) as f:  # stays in the repo folder
         f.writelines(f"variable_value: {v!r}\n" for v in x)
         f.writelines(f"dual_value: {v!r}\n" for v in y)
     out = subprocess.run([exe, "kkt", orig, "0", "1", "1e-4", f.name], capture_output=True, text=True).stdout
